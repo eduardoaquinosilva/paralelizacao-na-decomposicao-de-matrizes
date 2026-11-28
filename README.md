@@ -23,8 +23,6 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 └── README.md
 ```
 
----
-
 ## Decisões Técnicas
 
 - Algoritmo Right-Looking In-Place: Armazena os multiplicadores de $L$ (com diagonal unitária implícita) e a matriz $U$ na própria matriz de trabalho, priorizando acesso contíguo em linha (row-major) para melhor aproveitamento de cache e compatibilidade com OpenMP e MPI.
@@ -35,8 +33,6 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 
 - Reprodutibilidade: O modo `--benchmark` utiliza `std::mt19937_64` com semente fixa (`seed`), garantindo a mesma matriz $A$ e o mesmo vetor $b$ em todas as execuções e versões paralelas.
 
----
-
 ## Pré-requisitos
 
 - Compilador C++17 (`g++` / GCC) com suporte a OpenMP (`-fopenmp`)
@@ -44,8 +40,6 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 - OpenMPI (`mpic++` e `mpirun`) — necessário nas próximas etapas
 
 - `make`
-
----
 
 ## Como Compilar e Executar
 
@@ -74,8 +68,6 @@ Também é possível invocar o binário diretamente:
 ./bin/lu_sequential --help
 ```
 
----
-
 ## Resultados Iniciais (Baseline Sequencial)
 
 Execuções realizadas em ambiente Linux (WSL Ubuntu) compilado com `-O3 -std=c++17` (`seed=42`):
@@ -84,8 +76,6 @@ Execuções realizadas em ambiente Linux (WSL Ubuntu) compilado com `-O3 -std=c+
 |:----------------:|:--------------------:|:---------------------:|:----------------------:|:--------------------:|:----------:|
 | 1000             | 0.137463             | 0.001223              | 0.138686               | 6.620e-16            | APROVADO   |
 | 2000             | 2.492097             | 0.004934              | 2.497031               | 1.531e-15            | APROVADO   |
-
----
 
 ## Roadmap
 
