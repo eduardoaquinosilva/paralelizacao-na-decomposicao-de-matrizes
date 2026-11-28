@@ -1,0 +1,30 @@
+# Binarios e diretorios de build
+bin/
+build/
+*.out
+*.exe
+*.o
+*.obj
+*.a
+*.so
+
+# Arquivos de profiling e depuracao
+gmon.out
+*.prof
+*.gcda
+*.gcno
+*.gcov
+core
+vgcore.*
+
+# IDEs e editores
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+
+# Sistema Operacional (Linux / Windows / WSL)
+.DS_Store
+Thumbs.db
+*:Zone.Identifier
