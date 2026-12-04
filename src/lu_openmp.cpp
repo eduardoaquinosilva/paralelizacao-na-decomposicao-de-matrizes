@@ -9,35 +9,57 @@
 void factorizeLU(Matrix& lu) {
     int n = lu.size();
 
+    #pragma omp parallel for
+    for (int i=0; i < n/2; i++) {
+        double *rowI = lu.rowPtr(i);
+        #pragma omp parallel for
+        for (int j = i; j < n-1-i; j++) {
+            double tmp = rowI[j];
+            rowI[j] = lu(n-1-j, n-1-i);
+            lu(n-1-j, n-1-i) = tmp;
+        }
+    }
+
     for (int l = 0; l < n; l++) {
         double sum = 0;
 
         double* rowL = lu.rowPtr(l);
+        double* colL = lu.rowPtr(n-1-l);
+
         #pragma omp parallel for reduction(+:sum)
         for (int k = 0; k < l; k++) {
-            sum += rowL[k] * lu(k,l);
+            sum += rowL[k] * colL[n-1-k];
         }
 
-        rowL[l] -= sum;
-        sum = 0;
-
+        lu(n-1-l,n-1-l) -= sum;
 
         #pragma omp parallel for
         for (int i = l+1; i < n; i++) {
             double* rowI = lu.rowPtr(i);
+            double* colI = lu.rowPtr(n-1-i);
 
             double sum1 = 0;
             double sum2 = 0;
 
             for (int k = 0; k < l; k++) {
-                sum1 += rowI[k] * lu(k,l);
-                sum2 += rowL[k] * lu(k,i);
+                sum1 += rowI[k] * colL[n-1-k];
+                sum2 += rowL[k] * colI[n-1-k];
             }
 
             rowI[l] -= sum1;
-            rowI[l] /= rowL[l];
-            lu(l,i) -= sum2;
+            rowI[l] /= lu(n-1-l,n-1-l);
+            colI[n-1-l] -= sum2;
+        }
+    }
 
+    #pragma omp parallel for
+    for (int i=0; i < n/2; i++) {
+        double *rowI = lu.rowPtr(i);
+        #pragma omp parallel for
+        for (int j = i; j < n-1-i; j++) {
+            double tmp = rowI[j];
+            rowI[j] = lu(n-1-j, n-1-i);
+            lu(n-1-j, n-1-i) = tmp;
         }
     }
 }
@@ -48,9 +70,12 @@ Vector forwardSubstitution(const Matrix& lu, const Vector& b) {
 
     for (int i = 0; i < n; i++) {
         double sum = 0;
+
+        const double* rowI = lu.rowPtr(i);
+
         #pragma omp parallel for reduction(+:sum)
         for (int j = 0; j < i; j++) {
-            sum += lu(i,j) * y[j];
+            sum += rowI[j] * y[j];
         }
 
         y[i] = b[i] - sum;
@@ -66,12 +91,15 @@ Vector backwardSubstitution(const Matrix& lu, const Vector& y) {
 
     for (int i = n-1; i >= 0; i--) {
         double sum = 0;
+
+        const double* rowI = lu.rowPtr(i);
+
         #pragma omp parallel for reduction(+:sum)
         for (int j = i+1; j < n; j++) {
-            sum += lu(i,j) * x[j];
+            sum += rowI[j] * x[j];
         }
 
-        x[i] = (y[i] - sum) / lu(i,i);
+        x[i] = (y[i] - sum) / rowI[i];
     }
 
     return x;
