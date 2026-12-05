@@ -30,7 +30,7 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 
 - **Pivoteamento Parcial (\(PA = LU\)):** Troca de linhas pelo maior elemento em módulo na coluna pivô para garantir estabilidade numérica e evitar divisões por zero.
 
-- **Validação Numérica:** Calculada pela norma infinito do resíduo \(\|Ax - b\|_\infty\) e pelo resíduo relativo \(\frac{\|Ax - b\|_\infty}{\|A\|_\infty \|x\|_\infty + \|b\|_\infty}\) (critério de aprovação: \(< 10^{-11}\)).
+- **Validação Numérica:** Calculada pela norma infinito do resíduo $\|Ax - b\|_\infty$ e pelo resíduo relativo $\frac{\|Ax - b\|_\infty}{\|A\|_\infty \|x\|_\infty + \|b\|_\infty}$ (critério de aprovação: $< 10^{-11}$).
 
 - **Reprodutibilidade:** O modo `--benchmark` utiliza `std::mt19937_64` com semente fixa (`seed`), garantindo a mesma matriz \(A\) e o mesmo vetor $b$ em todas as execuções e versões paralelas.
 
