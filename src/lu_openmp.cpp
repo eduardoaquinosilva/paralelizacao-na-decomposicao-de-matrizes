@@ -5,10 +5,16 @@
 #include <omp.h>
 #include <chrono>
 
-
+// Realizar a fatoração LU in-place
+// Durante a execução as linhas e colunas da diagonal para cima são trocados para permitir percorrer as colunas de U com mais eficiencia
+// Mesmo que para realizar a trocar e depois desfazer tenha operações extra antes e depois devido eficiencia de acessar as colunas de forma sequencial o custo é compensado
 void factorizeLU(Matrix& lu) {
     int n = lu.size();
 
+    // Realizar a trocar para otimização
+    // Troca as linhas e colunas na parte superior (U) do LU
+    // Tem como objetivo permitir percorrer as colunas de forma sequencial na memoria
+    // Depois da trocar para acessar qualquer index i,j locarizado da diagonal para cima ficar da seguinte forma (n-1-j,n-1-i)
     #pragma omp parallel for
     for (int i=0; i < n/2; i++) {
         double *rowI = lu.rowPtr(i);
@@ -24,34 +30,39 @@ void factorizeLU(Matrix& lu) {
         double sum = 0;
 
         double* rowL = lu.rowPtr(l);
-        double* colL = lu.rowPtr(n-1-l);
+        double* colL = lu.rowPtr(n-1-l); // coluna l
 
         #pragma omp parallel for reduction(+:sum)
         for (int k = 0; k < l; k++) {
-            sum += rowL[k] * colL[n-1-k];
+            sum += rowL[k] * colL[n-1-k]; // colL[n-1-k] seria equivalente a lu(k,l) sem a trocar
         }
 
-        lu(n-1-l,n-1-l) -= sum;
+        // Calcular o valor de U na diagonal (l,l)
+        lu(n-1-l,n-1-l) -= sum; // lu(n-1-l,n-1-l) seria equivalente a lu(l,l) sem a trocar
 
+        // Calcular de forma paralela todos abaixo e na frente da diagonal atual
         #pragma omp parallel for
         for (int i = l+1; i < n; i++) {
             double* rowI = lu.rowPtr(i);
-            double* colI = lu.rowPtr(n-1-i);
+            double* colI = lu.rowPtr(n-1-i); // coluna i
 
             double sum1 = 0;
             double sum2 = 0;
 
+            // Esse for não foi paralelizado devido ele está dentro de for que já está paralelizado.
+            // Nos testes não foi notado diferenças em paralelizar esse
             for (int k = 0; k < l; k++) {
-                sum1 += rowI[k] * colL[n-1-k];
-                sum2 += rowL[k] * colI[n-1-k];
+                sum1 += rowI[k] * colL[n-1-k]; // colL[n-1-k] seria equivalente a lu(k,l) sem a trocar
+                sum2 += rowL[k] * colI[n-1-k]; // colI[n-1-k] seria equivalente a lu(k,i) sem a trocar
             }
 
             rowI[l] -= sum1;
-            rowI[l] /= lu(n-1-l,n-1-l);
-            colI[n-1-l] -= sum2;
+            rowI[l] /= lu(n-1-l,n-1-l); // lu(n-1-l,n-1-l) seria equivalente a lu(l,l) sem a trocar
+            colI[n-1-l] -= sum2; // colI[n-1-l] seria equivalente a lu(l,i) sem a trocar
         }
     }
 
+    // Desfazar a trocar antes de retornar (mesmo codigo que tem no inicio da função)
     #pragma omp parallel for
     for (int i=0; i < n/2; i++) {
         double *rowI = lu.rowPtr(i);
@@ -64,6 +75,7 @@ void factorizeLU(Matrix& lu) {
     }
 }
 
+// Resolver Ly = b
 Vector forwardSubstitution(const Matrix& lu, const Vector& b) {
     int n = lu.size();
     Vector y(n, 0.0);
@@ -84,7 +96,7 @@ Vector forwardSubstitution(const Matrix& lu, const Vector& b) {
     return y;
 }
 
-
+// Resolver Ux = y
 Vector backwardSubstitution(const Matrix& lu, const Vector& y) {
     int n = lu.size();
     Vector x(n, 0.0);
@@ -105,6 +117,7 @@ Vector backwardSubstitution(const Matrix& lu, const Vector& y) {
     return x;
 }
 
+// Resolver Ax = b
 SolveResult solveLinearSystemLU(const Matrix& a, const Vector& b) {
     if (a.size() != static_cast<int>(b.size())) {
         throw std::invalid_argument("Dimensoes de A e b sao incompativeis.");
