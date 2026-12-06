@@ -7,6 +7,8 @@
 #include <chrono>
 #include <vector>
 
+constexpr double PIVOT_TOLERANCE = 1e-12;
+
 // Realizar a trocar para otimização
 // Troca as linhas e colunas na parte superior (U) do LU
 // Tem como objetivo permitir percorrer as colunas de forma sequencial na memoria
@@ -17,7 +19,6 @@ inline void swapRowColU(Matrix &lu) {
     #pragma omp parallel for
     for (int i=0; i < n/2; i++) {
         double *rowI = lu.rowPtr(i);
-        #pragma omp parallel for
         for (int j = i; j < n-1-i; j++) {
              std::swap(rowI[j], lu(n-1-j, n-1-i));
         }
@@ -50,24 +51,29 @@ void factorizeLU(Matrix& lu, std::vector<int>& perm) {
             double* rowI = lu.rowPtr(i);
             double* colL = lu.rowPtr(n-1-l);
 
-            #pragma omp parallel for reduction(+:sum)
             for (int k = 0; k < l; k++) {
                 sum += rowI[k] * colL[n-1-k];
             }
 
             double value = (i == l) ? lu(n-1-l, n-1-i) : lu(i,l); // lu(n-1-l, n-1-i) é equivalente a lu(i,l), isso acontece devido a trocar
 
-            double candidate = std::abs(value - sum);
+            double candidate = value - sum;
 
             candidates[i] = candidate;
 
-            maxValue = std::max(maxValue, candidate);
+            maxValue = std::max(maxValue, std::abs(candidate));
+        }
+
+        // Verifica se é singular
+        if (maxValue < PIVOT_TOLERANCE) {
+            throw std::runtime_error("Matriz singular ou quase singular detectada no passo l = " +
+                                     std::to_string(l) + ".");
         }
 
         // Encontrar o menor pivotRow que o value encontrado no loop anterior seja igual ao maximo
         #pragma omp parallel for reduction(min:pivotRow)
         for (int i = l; i < n; ++i) {
-            if (candidates[i] == maxValue) {
+            if (std::abs(candidates[i]) == maxValue) {
                 pivotRow = std::min(pivotRow, i);
             }
         }
@@ -103,22 +109,15 @@ void factorizeLU(Matrix& lu, std::vector<int>& perm) {
             }
 
             // Só deve acontece uma vez
-            #pragma omp single
             std::swap(perm[l], perm[pivotRow]);
+            std::swap(candidates[l], candidates[pivotRow]);
         }
 
-        double sum = 0;
 
         double* rowL = lu.rowPtr(l);
-        double* colL = lu.rowPtr(n-1-l); // coluna l
 
-        #pragma omp parallel for reduction(+:sum)
-        for (int k = 0; k < l; k++) {
-            sum += rowL[k] * colL[n-1-k]; // colL[n-1-k] seria equivalente a lu(k,l) sem a trocar
-        }
-
-        // Calcular o valor de U na diagonal (l,l)
-        lu(n-1-l,n-1-l) -= sum; // lu(n-1-l,n-1-l) seria equivalente a lu(l,l) sem a trocar
+        // Definir o valor de U na diagonal (l,l)
+        lu(n-1-l,n-1-l) = candidates[l]; // lu(n-1-l,n-1-l) seria equivalente a lu(l,l) sem a trocar
 
         // Calcular de forma paralela todos abaixo e na frente da diagonal atual
         #pragma omp parallel for
@@ -126,19 +125,17 @@ void factorizeLU(Matrix& lu, std::vector<int>& perm) {
             double* rowI = lu.rowPtr(i);
             double* colI = lu.rowPtr(n-1-i); // coluna i
 
-            double sum1 = 0;
-            double sum2 = 0;
+            double sum = 0;
 
             // Esse for não foi paralelizado devido ele está dentro de for que já está paralelizado.
             // Nos testes não foi notado diferenças em paralelizar esse
             for (int k = 0; k < l; k++) {
-                sum1 += rowI[k] * colL[n-1-k]; // colL[n-1-k] seria equivalente a lu(k,l) sem a trocar
-                sum2 += rowL[k] * colI[n-1-k]; // colI[n-1-k] seria equivalente a lu(k,i) sem a trocar
+                sum += rowL[k] * colI[n-1-k]; // colI[n-1-k] seria equivalente a lu(k,i) sem a trocar
             }
 
-            rowI[l] -= sum1;
-            rowI[l] /= lu(n-1-l,n-1-l); // lu(n-1-l,n-1-l) seria equivalente a lu(l,l) sem a trocar
-            colI[n-1-l] -= sum2; // colI[n-1-l] seria equivalente a lu(l,i) sem a trocar
+            rowI[l] = candidates[i];
+            rowI[l] /= candidates[l];
+            colI[n-1-l] -= sum; // colI[n-1-l] seria equivalente a lu(l,i) sem a trocar
         }
     }
 
