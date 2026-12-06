@@ -1,32 +1,112 @@
 #include "benchmark_utils.hpp"
 #include "linear_algebra.hpp"
 
+#include <algorithm>
 #include <iostream>
 #include <omp.h>
 #include <chrono>
+#include <vector>
 
-// Realizar a fatoração LU in-place
-// Durante a execução as linhas e colunas da diagonal para cima são trocados para permitir percorrer as colunas de U com mais eficiencia
-// Mesmo que para realizar a trocar e depois desfazer tenha operações extra antes e depois devido eficiencia de acessar as colunas de forma sequencial o custo é compensado
-void factorizeLU(Matrix& lu) {
+// Realizar a trocar para otimização
+// Troca as linhas e colunas na parte superior (U) do LU
+// Tem como objetivo permitir percorrer as colunas de forma sequencial na memoria
+// Depois da trocar para acessar qualquer index i,j locarizado da diagonal para cima ficar da seguinte forma (n-1-j,n-1-i)
+inline void swapRowColU(Matrix &lu) {
     int n = lu.size();
 
-    // Realizar a trocar para otimização
-    // Troca as linhas e colunas na parte superior (U) do LU
-    // Tem como objetivo permitir percorrer as colunas de forma sequencial na memoria
-    // Depois da trocar para acessar qualquer index i,j locarizado da diagonal para cima ficar da seguinte forma (n-1-j,n-1-i)
     #pragma omp parallel for
     for (int i=0; i < n/2; i++) {
         double *rowI = lu.rowPtr(i);
         #pragma omp parallel for
         for (int j = i; j < n-1-i; j++) {
-            double tmp = rowI[j];
-            rowI[j] = lu(n-1-j, n-1-i);
-            lu(n-1-j, n-1-i) = tmp;
+             std::swap(rowI[j], lu(n-1-j, n-1-i));
         }
     }
+}
+
+// Realizar a fatoração LU in-place
+// Durante a execução as linhas e colunas da diagonal para cima são trocados para permitir percorrer as colunas de U com mais eficiencia
+// Mesmo que para realizar a trocar e depois desfazer tenha operações extra antes e depois devido eficiencia de acessar as colunas de forma sequencial o custo é compensado
+void factorizeLU(Matrix& lu, std::vector<int>& perm) {
+    int n = lu.size();
+
+    perm.resize(n);
+    std::iota(perm.begin(), perm.end(), 0);
+
+    // Faz a troca para otimização
+    swapRowColU(lu);
+
+    std::vector<double> candidates(n);
 
     for (int l = 0; l < n; l++) {
+        int pivotRow = n-1; // Maior valor possivel
+        double maxValue = 0; // Menor valor possivel
+
+        // Encontrar o maior maxValue possivel
+        #pragma omp parallel for reduction(max:maxValue)
+        for (int i = l; i < n; ++i) {
+            double sum = 0;
+
+            double* rowI = lu.rowPtr(i);
+            double* colL = lu.rowPtr(n-1-l);
+
+            #pragma omp parallel for reduction(+:sum)
+            for (int k = 0; k < l; k++) {
+                sum += rowI[k] * colL[n-1-k];
+            }
+
+            double value = (i == l) ? lu(n-1-l, n-1-i) : lu(i,l); // lu(n-1-l, n-1-i) é equivalente a lu(i,l), isso acontece devido a trocar
+
+            double candidate = std::abs(value - sum);
+
+            candidates[i] = candidate;
+
+            maxValue = std::max(maxValue, candidate);
+        }
+
+        // Encontrar o menor pivotRow que o value encontrado no loop anterior seja igual ao maximo
+        #pragma omp parallel for reduction(min:pivotRow)
+        for (int i = l; i < n; ++i) {
+            if (candidates[i] == maxValue) {
+                pivotRow = std::min(pivotRow, i);
+            }
+        }
+
+        // Troca as linhas se necessario
+        if (pivotRow != l) {
+            double* rowL = lu.rowPtr(l);
+            double *rowPivot = lu.rowPtr(pivotRow);
+
+            // Pecorrer todas as colunas
+            // Os if é devido que se estive na parte do U que teve as linhas e colunas trocadas o calculo do index é diferente
+            #pragma omp parallel for
+            for (int j =  0; j < n; ++j) {
+
+                // Ambos os elementos estão na parte L da matriz (j < l <= pivotRow)
+                if (j < l) {
+                    std::swap(rowL[j], rowPivot[j]);
+                }
+                // O primeiro está na parte U da matriz (foi trocado) e a outra na parte L (l <= j < pivotRow)
+                else if (j < pivotRow) {
+                    std::swap(
+                        lu(n - 1 - j,n - 1 - l), // lu(n - 1 - j,n - 1 - l) seria equivalente a lu(l,j)
+                        rowPivot[j]
+                    );
+                }
+                // Ambos estão na parte U (l <= pivotRow <= j)
+                else {
+                    std::swap(
+                        lu(n - 1 - j,n - 1 - l), // lu(n - 1 - j,n - 1 - l) seria equivalente a lu(l,j)
+                        lu(n - 1 - j,n - 1 - pivotRow) // lu(n - 1 - j,n - 1 - pivotRow) seria equivalente a lu(pivotRow,j)
+                    );
+                }
+            }
+
+            // Só deve acontece uma vez
+            #pragma omp single
+            std::swap(perm[l], perm[pivotRow]);
+        }
+
         double sum = 0;
 
         double* rowL = lu.rowPtr(l);
@@ -62,21 +142,12 @@ void factorizeLU(Matrix& lu) {
         }
     }
 
-    // Desfazar a trocar antes de retornar (mesmo codigo que tem no inicio da função)
-    #pragma omp parallel for
-    for (int i=0; i < n/2; i++) {
-        double *rowI = lu.rowPtr(i);
-        #pragma omp parallel for
-        for (int j = i; j < n-1-i; j++) {
-            double tmp = rowI[j];
-            rowI[j] = lu(n-1-j, n-1-i);
-            lu(n-1-j, n-1-i) = tmp;
-        }
-    }
+    // Desfazar a trocar antes de retornar
+    swapRowColU(lu);
 }
 
 // Resolver Ly = b
-Vector forwardSubstitution(const Matrix& lu, const Vector& b) {
+Vector forwardSubstitution(const Matrix& lu, const Vector& b,const std::vector<int>& perm) {
     int n = lu.size();
     Vector y(n, 0.0);
 
@@ -90,7 +161,7 @@ Vector forwardSubstitution(const Matrix& lu, const Vector& b) {
             sum += rowI[j] * y[j];
         }
 
-        y[i] = b[i] - sum;
+        y[i] = b[perm[i]] - sum;
     }
 
     return y;
@@ -124,12 +195,13 @@ SolveResult solveLinearSystemLU(const Matrix& a, const Vector& b) {
     }
 
     Matrix lu = a;
+    std::vector<int> perm;
 
     auto t0 = std::chrono::steady_clock::now();
-    factorizeLU(lu);
+    factorizeLU(lu, perm);
     auto t1 = std::chrono::steady_clock::now();
 
-    Vector y = forwardSubstitution(lu, b);
+    Vector y = forwardSubstitution(lu, b, perm);
     Vector x = backwardSubstitution(lu, y);
     auto t2 = std::chrono::steady_clock::now();
 
