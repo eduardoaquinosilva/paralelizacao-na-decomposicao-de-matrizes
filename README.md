@@ -3,7 +3,7 @@
 Projeto final da disciplina de **Computação Paralela** (UFERSA), cujo objetivo é resolver sistemas lineares densos \(Ax = b\) por meio da **Decomposição LU com pivoteamento parcial (\(PA = LU\))** em três paradigmas:
 
 1. **Sequencial (Baseline $T_1$)** — Implementado
-2. **Memória Compartilhada (OpenMP)** — Planejado
+2. **Memória Compartilhada (OpenMP)** — Implementado
 3. **Memória Distribuída (MPI)** — Implementado
 
 ---
@@ -19,6 +19,7 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 │   └── benchmark_utils.hpp  # Suíte de validação, gerador determinístico, resíduo e CLI
 ├── src/
 │   ├── lu_sequential.cpp    # Solver sequencial Right-Looking (PA = LU)
+│   ├── lu_openmp.cpp        # Solver paralelo OpenMP
 │   └── lu_mpi.cpp           # Solver distribuído MPI (Right-Looking Cíclico 1D)
 ├── Makefile                 # Automação de compilação (-O3) e execução
 └── README.md
@@ -33,6 +34,12 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 - **Validação Numérica:** Calculada pela norma infinito do resíduo $`\|Ax - b\|_\infty`$ e pelo resíduo relativo $`\frac{\|Ax - b\|_\infty}{\|A\|_\infty \|x\|_\infty + \|b\|_\infty}`$ (critério de aprovação: $< 10^{-11}$).
 
 - **Reprodutibilidade:** O modo `--benchmark` utiliza `std::mt19937_64` com semente fixa (`seed`), garantindo a mesma matriz \(A\) e o mesmo vetor $b$ em todas as execuções e versões paralelas.
+
+## Decisões Técnicas (OpenMP)
+
+- **Uso do metodo Doolittle:** Calcula a cada passo l de forma paralela todos elementos abaixo da da diagonal de L[l][l] e na frente da diagonal de U[l][l], priorizando que cada thread calcule um unico elemento de L e U por vez.
+
+- **Colunas de U contígua na memoria:** Troca as colunas e linhas (inline) na parte do U de forma a deixar as colunas dele contigua na memoria antes de fazer a fatoração por causa que a maioria dos acessos no U era percorrendo a coluna, depois da fatoração a troca é realizada novamente para que os elementos fiquem no lugar esperado, permitindo melhora na eficiencia sem quebrar o layout da matriz fora da função.
 
 ## Decisões Técnicas (MPI)
 
@@ -92,7 +99,7 @@ make clean
 
 ## Resultados de Desempenho e Gráficos
 
-Experimentos executados em ambiente Linux (WSL Ubuntu) sobre Intel Core i5-11300H (4 núcleos físicos / 8 threads, cache L3 de 8 MiB), compilados com `-O3 -std=c++17` e semente determinística `seed = 42`. Todas as 50 execuções (`N = 1000` a `10000`) passaram na validação numérica com resíduo relativo $\le 5{,}71 \times 10^{-15}$.
+Experimentos executados em ambiente Linux (Archlinux) sobre Intel Core i7-10750H (6 núcleos físicos / 12 threads, cache L3 de 12 MiB), compilados com `-O3 -std=c++17` e semente determinística `seed = 42`. Todas as 50 execuções (`N = 1000` a `10000`) passaram na validação numérica com resíduo relativo $\le 5{,}71 \times 10^{-15}$.
 
 > Os dados completos estão registrados em [`results/benchmarks.csv`](results/benchmarks.csv) e podem ser reproduzidos/atualizados (inclusive após a integração do OpenMP) via `scripts/run_benchmarks.py` e `scripts/plot_benchmarks.py`.
 
@@ -132,8 +139,8 @@ Experimentos executados em ambiente Linux (WSL Ubuntu) sobre Intel Core i5-11300
 
 - **[x] Etapa 1 — Base e Versão Sequencial:** Infraestrutura modular, Right-Looking LU com pivoteamento parcial ($PA = LU$), validação por resíduo e baseline $T_1$.
 
-- **[ ] Etapa 2 — Versão Paralela com OpenMP.**
+- **[x] Etapa 2 — Versão Paralela com OpenMP:** Calcula elementos abaixo e na frente da diagonal de forma paralela, linhas do L e colunas do U de forma continua na memoria.
 
 - **[x] Etapa 3 — Versão Paralela com MPI:** Distribuição cíclica 1D por linhas, pivoteamento global (`MPI_Allreduce` + `MPI_MAXLOC`), troca de linhas com `MPI_Sendrecv` e substituições distribuídas *fan-out*.
 
-- **[ ] Etapa 4 — Análise Comparativa:** Consolidação das métricas de desempenho (\(T_1\), \(T_p\), \(S_p\), \(E_p\)) entre as implementações Sequencial, OpenMP e MPI.
+- **[x] Etapa 4 — Análise Comparativa:** Consolidação das métricas de desempenho (\(T_1\), \(T_p\), \(S_p\), \(E_p\)) entre as implementações Sequencial, OpenMP e MPI.
