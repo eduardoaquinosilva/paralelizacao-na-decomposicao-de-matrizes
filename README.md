@@ -14,14 +14,21 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 
 ```text
 .
+├── docs/
+│   └── charts/                  # Gráficos comparativos gerados automaticamente (PNG)
 ├── include/
-│   ├── linear_algebra.hpp   # Classe Matrix (row-major contígua) e tipo Vector
-│   └── benchmark_utils.hpp  # Suíte de validação, gerador determinístico, resíduo e CLI
+│   ├── linear_algebra.hpp       # Classe Matrix (row-major contígua) e tipo Vector
+│   └── benchmark_utils.hpp      # Suíte de validação, gerador determinístico, resíduo e CLI
+├── results/
+│   └── benchmarks.csv           # Resultados consolidados (130 execuções, N=1000..10000)
+├── scripts/
+│   ├── run_benchmarks.py        # Automação incremental de benchmarks (Seq, OpenMP e MPI)
+│   └── plot_benchmarks.py       # Geração automática dos gráficos de desempenho
 ├── src/
-│   ├── lu_sequential.cpp    # Solver sequencial Right-Looking (PA = LU)
-│   ├── lu_openmp.cpp        # Solver paralelo OpenMP
-│   └── lu_mpi.cpp           # Solver distribuído MPI (Right-Looking Cíclico 1D)
-├── Makefile                 # Automação de compilação (-O3) e execução
+│   ├── lu_sequential.cpp        # Solver sequencial Right-Looking (PA = LU)
+│   ├── lu_openmp.cpp            # Solver paralelo OpenMP
+│   └── lu_mpi.cpp               # Solver distribuído MPI (Right-Looking Cíclico 1D)
+├── Makefile                     # Automação de compilação (-O3) e execução
 └── README.md
 ```
 
@@ -62,78 +69,86 @@ O código separa a infraestrutura compartilhada (estruturas de dados, geração 
 Versão Sequencial
 
 ```bash
-# Compilar
-make seq
+# Compilar os três solvers (g++ / mpic++ com -O3 -std=c++17)
+make all
 
-# Executar suíte de validação (casos pequenos 3x3, pivô nulo e 10x10)
+# Executar suíte de validação (4 casos de teste)
 make validate-seq
+make validate-omp THREADS=6
+make validate-mpi NP=6
 
-# Executar benchmark determinístico (N x N com semente fixa)
-make bench-seq N=1000 SEED=42
-make bench-seq N=2000 SEED=42
+# Executar benchmarks individuais
+make bench-seq N=5000 SEED=42
+make bench-omp N=5000 SEED=42 THREADS=6
+make bench-mpi N=5000 SEED=42 NP=6
 
-# Limpar binários gerados
-make clean
-```
-
-Versão Paralela com Memória Distribuída (MPI)
-
-```bash
-# Compilar
-make mpi
-
-# Executar suíte de validação com 4 processos
-make validate-mpi NP=4
-
-# Executar benchmarks determinísticos variando o número de processos
-make bench-mpi N=1000 SEED=42 NP=2
-make bench-mpi N=1000 SEED=42 NP=4
-
-make bench-mpi N=2000 SEED=42 NP=1
-make bench-mpi N=2000 SEED=42 NP=2
-make bench-mpi N=2000 SEED=42 NP=4
-
-# Limpar binários gerados
-make clean
+# Reproduzir bateria completa (N=1000..10000, p=1..6) e regerar os gráficos
+python3 scripts/run_benchmarks.py --algorithms sequential openmp mpi --workers 1 2 3 4 5 6 --overwrite
+python3 scripts/plot_benchmarks.py
 ```
 
 ## Resultados de Desempenho e Gráficos
 
-Experimentos executados em ambiente Linux (Archlinux) sobre Intel Core i7-10750H (6 núcleos físicos / 12 threads, cache L3 de 12 MiB), compilados com `-O3 -std=c++17` e semente determinística `seed = 42`. Todas as 50 execuções (`N = 1000` a `10000`) passaram na validação numérica com resíduo relativo $\le 5{,}71 \times 10^{-15}$.
+Experimentos executados em ambiente Linux (Archlinux) sobre Intel Core i7-10750H (6 núcleos físicos / 12 threads, cache L3 de 12 MiB), compilados com `-O3 -std=c++17` e semente determinística `seed = 42`. Todas as **130 execuções** (`N = 1000` a `10000`, `p = 1..6`) passaram na validação numérica com resíduo relativo entre $4{,}85 \times 10^{-16}$ e $6{,}03 \times 10^{-15}$.
 
-> Os dados completos estão registrados em [`results/benchmarks.csv`](results/benchmarks.csv) e podem ser reproduzidos/atualizados (inclusive após a integração do OpenMP) via `scripts/run_benchmarks.py` e `scripts/plot_benchmarks.py`.
+> Os dados completos estão registrados em [`results/benchmarks.csv`](results/benchmarks.csv) e podem ser reproduzidos/atualizados via `scripts/run_benchmarks.py` e `scripts/plot_benchmarks.py`.
 
-### Tabela Resumida (Tempo Total do Solver em segundos)
+### Comparação Geral — Sequencial vs. OpenMP (`p=6`) vs. MPI (`p=3` e `p=6`)
 
-| Dimensão ($N$) | Sequencial ($T_1$) | MPI `p=1` | MPI `p=2` | MPI `p=3` | MPI `p=4` | $S_4$ (MPI) | Resíduo Relativo (MPI) |
+| Dimensão ($N$) | Sequencial ($T_1$) | OpenMP (`p=6`) | $S_6$ OpenMP | MPI (`p=3`)* | MPI (`p=6`) | $S_6$ MPI | Maior Resíduo Rel. |
 | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
-| 1000 | 0.1286 | 0.1347 | 0.0762 | 0.0486 | 0.0596 | 2.16× | 8.087e-16 |
-| 2000 | 2.7659 | 3.1113 | 2.6938 | 2.5696 | 2.4745 | 1.12× | 1.282e-15 |
-| 3000 | 7.8913 | 7.9905 | 7.8149 | 7.8657 | 7.9674 | 0.99× | 2.126e-15 |
-| 4000 | 19.6087 | 22.3278 | 21.4081 | 23.0494 | 23.8344 | 0.82× | 2.467e-15 |
-| 5000 | 47.8256 | 41.6403 | 40.4731 | 41.3648 | 46.8447 | 1.02× | 2.856e-15 |
-| 6000 | 74.2681 | 71.8757 | 70.3854 | 73.4146 | 78.0657 | 0.95× | 5.164e-15 |
-| 7000 | 113.1279 | 113.8524 | 116.6967 | 116.5115 | 124.1792 | 0.91× | 4.534e-15 |
-| 8000 | 177.9930 | 169.6659 | 166.3883 | 181.3902 | 186.2616 | 0.96× | 4.468e-15 |
-| 9000 | 252.3300 | 242.0903 | 239.6859 | 257.4232 | 261.7444 | 0.96× | 5.707e-15 |
-| 10000 | 348.0844 | 338.1563 | 339.2155 | 360.3108 | 371.0662 | 0.94× | 4.255e-15 |
+| 1000 | 0.1027 s | 0.0598 s | 1.72× | 0.0429 s | **0.0346 s** | **2.97×** | 8.087e-16 |
+| 2000 | 1.2775 s | **0.5305 s** | **2.41×** | 0.8177 s | 0.8424 s | 1.52× | 1.531e-15 |
+| 3000 | 4.8911 s | **2.0055 s** | **2.44×** | 3.8763 s | 4.0430 s | 1.21× | 2.126e-15 |
+| 4000 | 12.1658 s | **5.1914 s** | **2.34×** | 10.4112 s | 10.8037 s | 1.13× | 2.754e-15 |
+| 5000 | 23.8532 s | **10.3599 s** | **2.30×** | 21.1360 s | 22.0982 s | 1.08× | 3.130e-15 |
+| 6000 | 41.4940 s | **18.1153 s** | **2.29×** | 37.7178 s | 39.4436 s | 1.05× | 5.164e-15 |
+| 7000 | 65.9731 s | **28.8547 s** | **2.29×** | 60.7885 s | 63.8410 s | 1.03× | 4.534e-15 |
+| 8000 | 99.0222 s | **43.2745 s** | **2.29×** | 91.6263 s | 95.4883 s | 1.04× | 4.468e-15 |
+| 9000 | 140.2021 s | **61.5466 s** | **2.28×** | 131.3716 s | 138.4303 s | 1.01× | 6.033e-15 |
+| 10000 | 193.2577 s | **84.3905 s** | **2.29×** | 180.6901 s | 189.0221 s | 1.02× | 4.255e-15 |
+
+*\*Nota: Para $N \ge 3000$, `p=3` representou o ponto ótimo do MPI em máquina única (chegando a `180.69 s` em $N=10000$, $S_3 = 1{,}07\times$). Em $N=1000$, o pico do MPI ocorreu em `p=5` (`0.0310 s`, $S_5 = 3{,}31\times$).*
+
+### Escalabilidade Interna — OpenMP (`p = 1..6` threads, tempos em segundos)
+
+| Dimensão ($N$) | `p=1` | `p=2` | `p=3` | `p=4` | `p=5` | `p=6` | $S_6$ Rel. ($T_{\text{OMP},1}/T_6$) | $E_6$ Rel. |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1000 | 0.2834 | 0.1484 | 0.1027 | 0.0817 | 0.0675 | 0.0598 | 4.74× | 78.9% |
+| 2000 | 2.4742 | 1.3081 | 0.9218 | 0.7343 | 0.6088 | 0.5305 | 4.66× | 77.7% |
+| 4000 | 20.8877 | 10.9390 | 7.6536 | 6.1941 | 5.5702 | 5.1914 | 4.02× | 67.1% |
+| 6000 | 68.3307 | 36.5096 | 25.6422 | 20.8054 | 19.0871 | 18.1153 | 3.77× | 62.9% |
+| 8000 | 160.8532 | 86.0329 | 60.2784 | 48.8611 | 45.3543 | 43.2745 | 3.72× | 62.0% |
+| 10000 | 321.1875 | 166.7852 | 116.7344 | 94.4555 | 88.2443 | 84.3905 | 3.81× | 63.4% |
+
+### Escalabilidade Interna — MPI (`p = 1..6` processos, tempos em segundos)
+
+| Dimensão ($N$) | `p=1` | `p=2` | `p=3` | `p=4` | `p=5` | `p=6` | Melhor $S_p$ Abs. | $E_6$ Abs. |
+| :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: | :---: |
+| 1000 | 0.0933 | 0.0530 | 0.0429 | 0.0344 | 0.0310 | 0.0346 | 3.31× (`p=5`) | 49.4% |
+| 2000 | 1.2711 | 0.9173 | 0.8177 | 0.8175 | 0.8349 | 0.8424 | 1.56× (`p=4`) | 25.3% |
+| 4000 | 12.0845 | 10.4920 | 10.4112 | 10.4784 | 10.6714 | 10.8037 | 1.17× (`p=3`) | 18.8% |
+| 6000 | 41.2736 | 37.9411 | 37.7178 | 37.9742 | 38.9373 | 39.4436 | 1.10× (`p=3`) | 17.5% |
+| 8000 | 98.9079 | 92.1963 | 91.6263 | 92.5405 | 94.7218 | 95.4883 | 1.08× (`p=3`) | 17.3% |
+| 10000 | 193.1552 | 181.0507 | 180.6901 | 183.2962 | 187.5115 | 189.0221 | 1.07× (`p=3`) | 17.0% |
 
 ### Comparação entre Algoritmos ($N = 1000 \dots 10000$)
 ![Comparação de Tempo de Execução](docs/charts/01_comparacao_algoritmos.png)
 
-### Escalabilidade por Número de Threads / Processos ($p = 1, 2, 3, 4$)
+### Escalabilidade por Número de Threads / Processos ($p = 1 \dots 6$)
 ![Escalabilidade por Workers](docs/charts/02_escalabilidade_workers.png)
 
 ### Aceleração (*Speedup*) e Eficiência Paralela
 ![Speedup e Eficiência](docs/charts/03_speedup_eficiencia.png)
 
-### Análise Preliminar (Sequencial vs. MPI em Máquina Única)
-* **Complexidade $O(n^3)$ confirmada:** De $N = 2000$ para $N = 10\,000$, o tempo sequencial cresceu $125{,}85\times$, praticamente idêntico ao fator teórico $5^3 = 125\times$.
-* **Gargalo de memória fora de um cluster real:** Enquanto $N = 1000$ ($\approx 7{,}6\text{ MiB}$) cabe na cache L3 de $8\text{ MiB}$ e apresenta ganho claro com MPI, para $N \ge 2000$ a matriz excede a L3 (chegando a $800\text{ MB}$ em $N = 10\,000$). Como todos os processos MPI compartilham a mesma RAM física em um único computador e pagam o *overhead* de $N$ sincronizações coletivas (`MPI_Allreduce` + `MPI_Bcast`), o desempenho satura no barramento de memória (*memory-bound*) — comportamento esperado fora de um *cluster* físico distribuído.
-* **Custo residual das substituições e distribuição:** Em $N = 10\,000$ (`p=4`), a distribuição cíclica em lotes (`MPI_Scatterv`) levou `1.71 s` e as substituições *fan-out* levaram apenas `0.60 s` (< 0,2% do tempo total).
+### Análise Técnica dos Resultados
 
-> **Observação sobre escalabilidade em máquina única:** *Para $`N = 1000`$, a matriz ($`\approx 7{,}6\,\text{MiB}`$) cabe na cache L3 de $`8\,\text{MiB}`$, permitindo $`1{,}97\times`$ de speedup com 4 processos. Em $`N = 2000`$, a matriz ($`\approx 30{,}5\,\text{MiB}`$) excede a cache L3; como todos os processos MPI executam no mesmo host compartilhando o único barramento de RAM e somando o overhead de 2000 sincronizações coletivas (`MPI_Allreduce` + `MPI_Bcast`), o algoritmo passa a ser limitado pela largura de banda de memória (memory-bound), comportamento esperado fora de um cluster físico distribuído.*
-
+* **Regime dentro da cache L3 ($N = 1000$, $\approx 7{,}6\text{ MiB} < 12\text{ MiB}$):** Sem o gargalo do barramento de RAM, o **MPI** atingiu o menor tempo absoluto da bateria (**`0.0310 s`** com `p=5`, $S_5 = 3{,}31\times$; e `0.0346 s` com `p=6`, $S_6 = 2{,}97\times$), superando o OpenMP (`0.0598 s` com `p=6`, $S_6 = 1{,}72\times$), que possui maior custo fixo por iteração em matrizes pequenas devido à reflexão antidiagonal e à busca paralela de pivô.
+* **Regime fora da cache L3 ($N \ge 2000$, chegando a $800\text{ MB}$ em $N = 10\,000$):** O **OpenMP** assume a liderança com folga, finalizando $N = 10\,000$ em **`84.39 s`** contra `193.26 s` do Sequencial (**$2{,}29\times$ mais rápido**) e `189.02 s` do MPI com `p=6` (**$2{,}24\times$ mais rápido**).
+  * **Por que o OpenMP venceu o *memory-bound*:** O algoritmo *Doolittle* refletido realiza produtos escalares **somente leitura** na matriz principal (8 bytes lidos por FMA, acumulando em registrador), gerando metade do tráfego de RAM do *Right-Looking* (16 bytes de leitura + *write-back* por FMA). Mesmo sendo mais lento em `p=1` (`321.19 s` vs. `193.26 s` do Sequencial), sua escalabilidade entre threads atingiu **$3{,}81\times$ de *speedup* relativo** em 6 núcleos ($63{,}4\%$ de eficiência relativa em $N = 10\,000$, chegando a $4{,}74\times$ / $78{,}9\%$ em $N = 1000$).
+* **Comportamento do MPI em máquina única ($N \ge 3000$):** Como todos os processos MPI compartilham a mesma RAM física e executam *Right-Looking* sem bloqueio (alto tráfego de leitura/escrita), o barramento de memória satura rapidamente em `p=3` ($1{,}07\times$ a $1{,}26\times$). A partir de `p=4`, o *overhead* de $N$ chamadas coletivas (`MPI_Allreduce` + `MPI_Bcast`) somado à contenção de memória reduz ligeiramente o ganho ($1{,}02\times$ em $N = 10\,000$ com `p=6`) — comportamento esperado fora de um *cluster* físico distribuído com barramentos independentes por nó.
+* **Custo residual de distribuição e substituições:** Em $N = 10\,000$ (`p=6`), as substituições triangulares representaram **$\le 0{,}05\%$** do tempo total nos três paradigmas (`0.096 s` Sequencial, `0.042 s` OpenMP, `0.056 s` MPI), e o `MPI_Scatterv` em lotes levou apenas **`0.29 s`** para distribuir os $800\text{ MB}$ entre os 6 processos.
+* **Trabalhos futuros:** A adoção de fatoração em blocos (*Panel LU* / BLAS Nível 3) nos três paradigmas reduziria o tráfego de RAM em uma ordem de grandeza, deslocando a execução do regime *memory-bound* para *compute-bound* mesmo em matrizes grandes.
 
 ## Roadmap
 
@@ -143,4 +158,4 @@ Experimentos executados em ambiente Linux (Archlinux) sobre Intel Core i7-10750H
 
 - **[x] Etapa 3 — Versão Paralela com MPI:** Distribuição cíclica 1D por linhas, pivoteamento global (`MPI_Allreduce` + `MPI_MAXLOC`), troca de linhas com `MPI_Sendrecv` e substituições distribuídas *fan-out*.
 
-- **[x] Etapa 4 — Análise Comparativa:** Consolidação das métricas de desempenho (\(T_1\), \(T_p\), \(S_p\), \(E_p\)) entre as implementações Sequencial, OpenMP e MPI.
+- **[x] Etapa 4 — Análise Comparativa:** Consolidação final das 130 execuções ($N = 1000 \dots 10000$, $p = 1 \dots 6$), gráficos automáticos e análise de *Speedup* ($S_p$), *Eficiência* ($E_p$) e gargalos de memória.
